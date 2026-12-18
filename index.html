@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>O‘zbekiston Ob-havo</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; }
+    h1 { font-size: 20px; margin: 0 0 12px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    button, input { padding: 10px 12px; border-radius: 10px; border: none; font-size: 14px; }
+    button { background: #2563eb; color: #fff; cursor: pointer; }
+    button.sec { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; }
+    input { flex: 1; min-width: 140px; background: #1e293b; color: #fff; }
+    .summary { background: #1e293b; padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+    .card { background: #1e293b; border-radius: 12px; padding: 12px; border: 1px solid #334155; }
+    .city { font-weight: 700; font-size: 16px; }
+    .temp { font-size: 24px; font-weight: 700; margin: 6px 0; color: #38bdf8; }
+    .meta { font-size: 12px; color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <h1>O‘zbekiston Ob-havosi</h1>
+  <div class="controls">
+    <button class="sec" onclick="setFilter('all')">Hammasi</button>
+    <button class="sec" onclick="setFilter('QR')">Qoraqalpog‘iston</button>
+    <input id="q" placeholder="Shahar qidirish..." oninput="render()" />
+    <button onclick="loadWeather(true)">Yangilash</button>
+  </div>
+  <div id="summary" class="summary">Yuklanmoqda...</div>
+  <div id="grid" class="grid"></div>
+  <script>
+    const REGIONS = [
+      ["Nukus", "QR", 42.4531, 59.6103], ["Mo‘ynoq", "QR", 43.7683, 59.0214],
+      ["Qo‘ng‘irot", "QR", 43.0422, 58.9250], ["Xo‘jayli", "QR", 42.4044, 59.4458],
+      ["Urganch", "XOR", 41.5500, 60.6333], ["Xiva", "XOR", 41.3783, 60.3639],
+      ["Buxoro", "BUX", 39.7681, 64.4556], ["Navoiy", "NAV", 40.0844, 65.3792],
+      ["Samarqand", "SAM", 39.6542, 66.9597], ["Qarshi", "QASH", 38.8606, 65.7891],
+      ["Termiz", "SUR", 37.2242, 67.2783], ["Jizzax", "JIZ", 40.1158, 67.8422],
+      ["Guliston", "SIR", 40.4897, 68.7842], ["Toshkent", "TOSH", 41.2995, 69.2401],
+      ["Namangan", "NAM", 41.0011, 71.6683], ["Andijon", "AND", 40.7821, 72.3442],
+      ["Farg‘ona", "FARG", 40.3864, 71.7864]
+    ];
+    const CODES = {
+      0:"Ochiq", 1:"Asosan ochiq", 2:"Qisman bulut", 3:"Bulutli",
+      45:"Tuman", 48:"Qirov tuman", 51:"Yengil yomg‘ir", 61:"Yomg‘ir",
+      63:"O‘rtacha yomg‘ir", 71:"Yengil qor", 73:"Qor", 75:"Kuchli qor", 95:"Momaqaldiroq"
+    };
+    let mode = "all", weatherData = [], fromCache = false;
+    function setFilter(m) { mode = m; render(); }
+    async function loadWeather(force = false) {
+      const cacheKey = "uz_weather_cache_v1";
+      if (!force) {
+        const saved = localStorage.getItem(cacheKey);
+        if (saved) { weatherData = JSON.parse(saved).items || []; fromCache = true; render(); }
+      }
+      try {
+        const lats = REGIONS.map(r => r[2]).join(","), lons = REGIONS.map(r => r[3]).join(",");
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=Asia/Tashkent`;
+        const data = await (await fetch(url)).json();
+        weatherData = Array.isArray(data) ? data : [data];
+        fromCache = false;
+        localStorage.setItem(cacheKey, JSON.stringify({ time: Date.now(), items: weatherData }));
+        render();
+      } catch (e) {
+        const saved = localStorage.getItem(cacheKey);
+        if (saved) { weatherData = JSON.parse(saved).items || []; fromCache = true; render(); }
+        else document.getElementById("summary").textContent = "Internet yo‘q va kesh bo‘sh.";
+      }
+    }
+    function render() {
+      const q = document.getElementById("q").value.trim().toLowerCase(), rows = [];
+      REGIONS.forEach(([city, codeReg], i) => {
+        if (mode === "QR" && codeReg !== "QR") return;
+        if (q && !city.toLowerCase().includes(q)) return;
+        const cur = (weatherData[i] && weatherData[i].current) || {};
+        rows.push({ city, temp: cur.temperature_2m, hum: cur.relative_humidity_2m, wind: cur.wind_speed_10m, desc: CODES[cur.weather_code] || "—" });
+      });
+      const valid = rows.filter(r => typeof r.temp === "number");
+      let sumText = fromCache ? "KESH rejimi: " : "Jonli: ";
+      if (valid.length) {
+        const cold = valid.reduce((a, b) => a.temp < b.temp ? a : b);
+        const warm = valid.reduce((a, b) => a.temp > b.temp ? a : b);
+        sumText += `Eng sovuq: ${cold.city} (${cold.temp}°C) | Eng iliq: ${warm.city} (${warm.temp}°C)`;
+      }
+      document.getElementById("summary").textContent = sumText;
+      document.getElementById("grid").innerHTML = rows.map(r => `
+        <div class="card">
+          <div class="city">${r.city}</div>
+          <div class="temp">${r.temp ?? "—"}°C</div>
+          <div class="meta">${r.desc}</div>
+          <div class="meta">Namlik: ${r.hum ?? "—"}% · Shamol: ${r.wind ?? "—"} km/s</div>
+        </div>`).join("");
+    }
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+    loadWeather(false);
+  </script>
+</body>
+</html>
